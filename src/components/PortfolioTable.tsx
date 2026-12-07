@@ -1,5 +1,6 @@
 "use client";
 
+import { PlusCircle } from "lucide-react";
 import type { PortfolioPosition } from "@/lib/types";
 
 interface PortfolioTableProps {
@@ -7,6 +8,7 @@ interface PortfolioTableProps {
   totalEquityUsd: number;
   onSelectMarket: (marketId: string) => void;
   onReducePosition: (positionId: string, ratio: number) => void;
+  onOpenAddModal: () => void;
 }
 
 export function PortfolioTable({
@@ -14,16 +16,25 @@ export function PortfolioTable({
   totalEquityUsd,
   onSelectMarket,
   onReducePosition,
+  onOpenAddModal,
 }: PortfolioTableProps) {
   return (
     <section className="rounded-xl border border-slate-800/80 bg-[#0d1424] p-4 flex flex-col gap-3">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold text-slate-100">模拟持仓与实时损益监控</h2>
           <p className="text-xs text-slate-400">
             实时盯市（Mark-to-Market）计算浮盈亏与单市场敞口占比，支持一键减仓/平仓演练
           </p>
         </div>
+        <button
+          type="button"
+          onClick={onOpenAddModal}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-xs font-medium transition-colors"
+        >
+          <PlusCircle className="w-3.5 h-3.5" />
+          新增自定义持仓
+        </button>
       </div>
 
       <div className="overflow-x-auto">

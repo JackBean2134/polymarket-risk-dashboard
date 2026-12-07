@@ -9,6 +9,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { AddPositionModal } from "@/components/AddPositionModal";
 import { MarketCharts } from "@/components/MarketCharts";
 import { MarketWatchlist } from "@/components/MarketWatchlist";
 import { PortfolioTable } from "@/components/PortfolioTable";
@@ -19,6 +20,7 @@ import {
   DEMO_CASH_RESERVE_USD,
 } from "@/lib/polymarket/fixtures";
 import { evaluatePortfolioRisk, markPositionsToMarket } from "@/lib/risk/engine";
+import { formatRiskAlertsCsv, formatRiskReportJson } from "@/lib/risk/export";
 import type {
   DataSourceMode,
   MarketAnalytics,
@@ -60,6 +62,7 @@ export function DashboardClient({
   const [rawPositions, setRawPositions] = useState<PortfolioPosition[]>(() =>
     buildInitialPositions(initialMarkets)
   );
+  const [addModalOpen, setAddModalOpen] = useState<boolean>(false);
   const [actionToast, setActionToast] = useState<string | null>(null);
 
   const marketMap = useMemo(() => new Map(markets.map((m) => [m.id, m])), [markets]);
@@ -205,6 +208,82 @@ export function DashboardClient({
       return;
     }
     handleReducePosition(target.id, action === "STOP_LOSS_EXIT" ? 1 : 0.5);
+  };
+
+  const handleAddCustomPosition = (params: {
+    marketId: string;
+    side: OutcomeSide;
+    shares: number;
+    avgEntryPrice: number;
+  }) => {
+    const market = marketMap.get(params.marketId);
+    if (!market) return;
+    const currentPrice = params.side === "YES" ? market.yesPrice : market.noPrice;
+
+    setRawPositions((prev) => {
+      const existing = prev.find(
+        (p) => p.marketId === params.marketId && p.side === params.side
+      );
+      if (existing) {
+        const totalShares = existing.shares + params.shares;
+        const blendedEntry =
+          (existing.shares * existing.avgEntryPrice + params.shares * params.avgEntryPrice) /
+          totalShares;
+        return prev.map((p) =>
+          p.id === existing.id
+            ? { ...p, shares: totalShares, avgEntryPrice: Number(blendedEntry.toFixed(4)) }
+            : p
+        );
+      }
+
+      const notionalUsd = Number((params.shares * currentPrice).toFixed(2));
+      const costBasis = params.shares * params.avgEntryPrice;
+      const unrealizedPnlUsd = Number((notionalUsd - costBasis).toFixed(2));
+      const unrealizedPnlPct =
+        costBasis > 0 ? Number(((unrealizedPnlUsd / costBasis) * 100).toFixed(2)) : 0;
+
+      return [
+        ...prev,
+        {
+          id: `pos-${params.marketId}-${params.side}-${Date.now()}`,
+          marketId: params.marketId,
+          question: market.question,
+          side: params.side,
+          shares: params.shares,
+          avgEntryPrice: params.avgEntryPrice,
+          currentPrice,
+          notionalUsd,
+          unrealizedPnlUsd,
+          unrealizedPnlPct,
+        },
+      ];
+    });
+    showToast(`已添加自定义模拟持仓：${params.shares} 份 ${params.side}`);
+  };
+
+  const handleExportReport = (format: "csv" | "json") => {
+    const content =
+      format === "csv"
+        ? formatRiskAlertsCsv(riskSummary)
+        : formatRiskReportJson({
+            summary: riskSummary,
+            positions: markedPositions,
+            rules,
+            sourceMode,
+          });
+    const mime =
+      format === "csv" ? "text/csv;charset=utf-8;" : "application/json;charset=utf-8;";
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+    link.href = url;
+    link.download = `polymarket-risk-audit-${stamp}.${format}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    showToast(`已导出风控审计报告 (${format.toUpperCase()})`);
   };
 
   const handleExecuteSimulatedOrder = (params: {
@@ -403,6 +482,7 @@ export function DashboardClient({
               totalEquityUsd={riskSummary.totalEquityUsd}
               onSelectMarket={(id) => void handleSelectMarket(id)}
               onReducePosition={handleReducePosition}
+              onOpenAddModal={() => setAddModalOpen(true)}
             />
           </div>
 
@@ -416,10 +496,19 @@ export function DashboardClient({
               onResetRules={() => setRules(DEFAULT_RISK_RULES)}
               onExecuteSimulatedOrder={handleExecuteSimulatedOrder}
               onQuickMitigateAlert={handleQuickMitigateAlert}
+              onExportReport={handleExportReport}
             />
           </div>
         </div>
       </main>
+
+      <AddPositionModal
+        open={addModalOpen}
+        markets={markets}
+        defaultMarketId={selectedMarketId}
+        onClose={() => setAddModalOpen(false)}
+        onAddPosition={handleAddCustomPosition}
+      />
     </div>
   );
 }

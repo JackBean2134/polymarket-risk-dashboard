@@ -3,6 +3,7 @@
 import {
   AlertTriangle,
   CheckCircle2,
+  Download,
   ShieldAlert,
   ShieldCheck,
   Sliders,
@@ -34,6 +35,7 @@ interface RiskControlPanelProps {
     fillPrice: number;
   }) => void;
   onQuickMitigateAlert: (marketId: string, action: "REDUCE_POSITION" | "STOP_LOSS_EXIT") => void;
+  onExportReport: (format: "csv" | "json") => void;
 }
 
 export function RiskControlPanel({
@@ -45,6 +47,7 @@ export function RiskControlPanel({
   onResetRules,
   onExecuteSimulatedOrder,
   onQuickMitigateAlert,
+  onExportReport,
 }: RiskControlPanelProps) {
   const [activeTab, setActiveTab] = useState<"alerts" | "pretrade" | "rules">("alerts");
   const [orderSide, setOrderSide] = useState<OutcomeSide>("YES");
@@ -120,6 +123,29 @@ export function RiskControlPanel({
             {riskSummary.circuitBreakerReason}
           </p>
         )}
+      </div>
+
+      {/* Export Audit Report Bar */}
+      <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-900/70 border border-slate-800 px-3 py-2 text-[11px]">
+        <span className="text-slate-400">风控审计快照导出</span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onExportReport("csv")}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+          >
+            <Download className="w-3 h-3 text-cyan-400" />
+            CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => onExportReport("json")}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+          >
+            <Download className="w-3 h-3 text-cyan-400" />
+            JSON
+          </button>
+        </div>
       </div>
 
       {/* Tabs */}
