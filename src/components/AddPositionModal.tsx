@@ -97,7 +97,7 @@ export function AddPositionModal({
             </select>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-slate-400 mb-1">持仓方向</label>
               <div className="grid grid-cols-2 gap-1 bg-slate-900 p-1 rounded-lg">
@@ -168,7 +168,7 @@ export function AddPositionModal({
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-end gap-2 pt-2">
             <button
               type="button"
               onClick={onClose}

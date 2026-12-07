@@ -61,21 +61,21 @@ export function MarketWatchlist({
           <h2 className="text-sm font-semibold text-slate-100">活跃预测市场监控列表</h2>
           <p className="text-xs text-slate-400">按 24h 成交量排序，点击切换右侧深度与风控透视</p>
         </div>
-        <div className="flex items-center gap-2">
-          <div className="relative">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div className="relative w-full sm:w-auto">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="搜索市场关键词..."
-              className="pl-8 pr-3 py-1.5 text-xs rounded-lg bg-slate-900/90 border border-slate-700/80 text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
+              className="w-full sm:w-auto pl-8 pr-3 py-1.5 text-xs rounded-lg bg-slate-900/90 border border-slate-700/80 text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
             />
           </div>
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="px-2.5 py-1.5 text-xs rounded-lg bg-slate-900/90 border border-slate-700/80 text-slate-200 focus:outline-none focus:border-cyan-500"
+            className="w-full sm:w-auto px-2.5 py-1.5 text-xs rounded-lg bg-slate-900/90 border border-slate-700/80 text-slate-200 focus:outline-none focus:border-cyan-500"
           >
             {categories.map((cat) => (
               <option key={cat} value={cat}>

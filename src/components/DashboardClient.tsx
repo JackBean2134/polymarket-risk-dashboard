@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AddPositionModal } from "@/components/AddPositionModal";
 import { MarketCharts } from "@/components/MarketCharts";
 import { MarketWatchlist } from "@/components/MarketWatchlist";
+import { OrderBookLadder } from "@/components/OrderBookLadder";
 import { PortfolioTable } from "@/components/PortfolioTable";
 import { RiskControlPanel } from "@/components/RiskControlPanel";
 import {
@@ -357,13 +358,13 @@ export function DashboardClient({
     <div className="min-h-screen flex flex-col">
       {/* Top Navbar */}
       <header className="border-b border-slate-800/90 bg-[#0a101d]/95 backdrop-blur sticky top-0 z-20">
-        <div className="max-w-[1440px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center shrink-0">
               <Shield className="w-5 h-5 text-cyan-400" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-base font-bold text-slate-100">
                   Polymarket 交易监控与自动风控终端
                 </h1>
@@ -378,7 +379,7 @@ export function DashboardClient({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-xs w-full sm:w-auto">
             <button
               type="button"
               onClick={handleToggleStressTest}
@@ -395,7 +396,7 @@ export function DashboardClient({
             <select
               value={pollIntervalSec}
               onChange={(e) => setPollIntervalSec(Number(e.target.value))}
-              className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200"
+              className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 w-full sm:w-auto"
             >
               <option value={0}>自动轮询: 关闭</option>
               <option value={15}>自动轮询: 15s</option>
@@ -416,7 +417,7 @@ export function DashboardClient({
       </header>
 
       {/* Main Content */}
-      <main className="max-w-[1440px] w-full mx-auto px-4 py-5 flex flex-col gap-5">
+      <main className="max-w-[1440px] w-full mx-auto px-3 sm:px-4 py-5 flex flex-col gap-5">
         {actionToast && (
           <div className="rounded-lg border border-cyan-500/40 bg-cyan-950/50 px-4 py-2.5 text-xs text-cyan-200">
             {actionToast}
@@ -471,6 +472,7 @@ export function DashboardClient({
               rules={rules}
               loading={chartLoading}
             />
+            <OrderBookLadder analytics={selectedAnalytics} loading={chartLoading} />
             <MarketWatchlist
               markets={markets}
               selectedMarketId={selectedMarketId}

@@ -256,7 +256,7 @@ export function RiskControlPanel({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
               <label className="block text-[11px] text-slate-400 mb-1">交易方向</label>
               <div className="grid grid-cols-2 gap-1 bg-slate-900 p-1 rounded-lg">
