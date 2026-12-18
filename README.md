@@ -1,51 +1,165 @@
 # Polymarket Risk & Analytics Terminal
 
-基于 **Next.js 15 + TypeScript + Tailwind CSS + Recharts** 构建的 Polymarket 预测市场实时监控与自动风控终端。
+English | [简体中文](./README.zh-CN.md)
 
-## 核心功能
+[![CI](https://github.com/JackBean2134/polymarket-risk-dashboard/actions/workflows/ci.yml/badge.svg)](https://github.com/JackBean2134/polymarket-risk-dashboard/actions/workflows/ci.yml)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-polymarket--risk--dashboard.jackbean2134.workers.dev-F38020)](https://polymarket-risk-dashboard.jackbean2134.workers.dev)
+[![Next.js 15](https://img.shields.io/badge/Next.js-15-black)](https://nextjs.org/)
+[![React 19](https://img.shields.io/badge/React-19-61DAFB)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6)](https://www.typescriptlang.org/)
+[![Cloudflare Workers](https://img.shields.io/badge/Deploy-Cloudflare%20Workers-orange)](https://polymarket-risk-dashboard.jackbean2134.workers.dev)
 
-1. **Polymarket 市场实时数据接入与降级容错**
-   - 服务端代理聚合 Gamma API（活跃市场、24h 成交量、1h/24h 涨跌幅、Spread）与 CLOB API（盘口买卖深度、历史隐含概率序列）。
-   - 使用 **Zod** 做严格运行时响应校验，配合 15s TTL 服务端缓存降低上游频控风险。
-   - 内置**离线演示回退（Fallback）**与**极端行情压力测试模式（Stress Test）**，方便无外网环境下稳定演示熔断效果。
+A real-time **Polymarket prediction market monitoring and automated risk-control terminal** built with **Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS v4, and Recharts**, and deployed to **Cloudflare Workers** with **vinext**.
 
-2. **量化图表与盘口深度可视化**
-   - **隐含概率走势 & 均线 / 止损警戒线图**：展示 24h 概率变化、5 周期移动均线（MA5），并在有持仓时叠加显示持仓成本线与自动止损线。
-   - **CLOB 盘口累计深度图**：直观对比买盘（Bid）与卖盘（Ask）累计资金深度与买卖价差（bps）。
+> **Live Demo**: <https://polymarket-risk-dashboard.jackbean2134.workers.dev>
+>
+> The demo pulls live Polymarket Gamma/CLOB data by default. For offline or unstable networks, it automatically falls back to simulated data, and a built-in Stress Test mode demonstrates the circuit breaker deterministically.
 
-3. **自动风控引擎与 Pre-Trade 下单拦截器**
-   - **5 大可配置风控规则**：
-     - 单市场最大仓位占比 & 最大名义敞口（`EXPOSURE_LIMIT`）
-     - 盘口价差过宽拦截（`SPREAD_TOO_WIDE`）
-     - 盘口最小深度检查（`LOW_LIQUIDITY`）
-     - 1 小时隐含概率剧烈异动预警（`VOLATILITY_SPIKE`）
-     - 持仓回撤自动止损触发（`STOP_LOSS_TRIGGERED`）
-   - **组合风险评分与自动熔断器**：综合告警严重度实时计算 `0–100` 风险分，触及阈值自动熔断禁止新增开仓（仅保留减仓/止损通道）。
-   - **下单前滑点模拟与拦截（Pre-Trade Risk Gatekeeper）**：按当前真实 CLOB 盘口逐档吃单模拟预估成交均价与滑点（bps），支持 YES / NO 互补盘口映射。
+---
 
-## 本地运行与测试
+## Why This Project
+
+Prediction markets can swing violently within minutes, and order books are often thin and uneven — large orders suffer heavy slippage, and manual stop-losses are slow to react. This project closes the loop from **market data ingestion → order book slippage simulation → automated risk alerts & circuit breaking → audit export** in a single dashboard.
+
+## Key Features
+
+### 1. Real-Time Market Data with Resilience
+- Server-side aggregation of the **Polymarket Gamma API** (active markets, 24h volume, 1h/24h price changes, spread) and the **CLOB API** (bid/ask book depth, historical implied-probability series).
+- Strict runtime validation with **Zod** schemas.
+- **15s TTL caches** for market lists and analytics (analytics cache bounded to 64 entries), **singleflight request coalescing** so concurrent requests share one upstream fetch, and a **6s timeout** per upstream request.
+- Graceful degradation: on upstream failure the client switches to deterministic **simulated data (Fallback)**; a **Stress Test mode (`?stress=1`)** generates crash scenarios to exercise the risk engine.
+- Three data source modes are surfaced in the UI: `live`, `simulated`, and `stress_test`.
+
+### 2. Quantitative Charts & Order Book Depth Visualization
+- **Implied probability chart** with a 5-period moving average (MA5), 24h probability change, and — when a position exists — the cost basis line and automatic stop-loss line.
+- **Cumulative CLOB depth chart** comparing bid vs. ask capital depth and the bid-ask spread (bps).
+- **Responsive order book ladder** showing every price level, size, and cumulative notional, with mobile-friendly layout.
+
+### 3. Automated Risk Engine & Pre-Trade Gatekeeper
+- Pure, side-effect-free risk engine (`src/lib/risk/engine.ts`) with **6 configurable rule codes** plus a composite risk score.
+- **Portfolio risk score (0–100)** computed from alert severity; once it reaches the configurable threshold the **circuit breaker trips**, halting new positions while keeping reduce/stop-loss exits available.
+- **Pre-trade order check** walks the real CLOB book level by level to estimate the volume-weighted fill price and slippage (bps); blocks or warns before the order is placed.
+- **YES/NO complementary mapping**: prices and books for either outcome side are mapped via `1 - price`.
+- **Mark-to-market portfolio**: add manual positions, live notional / unrealized PnL updates, and one-click reduce actions.
+
+### 4. Risk Rules & Thresholds
+
+| Rule Code | Trigger | Default Threshold |
+| --- | --- | --- |
+| `EXPOSURE_LIMIT` | Single-market exposure exceeds the share cap or max single-position notional | 25% of equity / $2,500 |
+| `SPREAD_TOO_WIDE` | Bid-ask spread is wider than allowed | 250 bps |
+| `LOW_LIQUIDITY` | Book depth on the relevant side is too thin | $1,500 |
+| `VOLATILITY_SPIKE` | 1-hour implied-probability move is abnormally large | 12% |
+| `STOP_LOSS_TRIGGERED` | Position drawdown reaches the stop-loss line | 15% |
+| `SLIPPAGE_EXCEEDED` | Pre-trade estimated slippage exceeds the limit | 150 bps |
+| Circuit breaker | Composite portfolio risk score reaches threshold | 70 / 100 |
+
+All thresholds are editable at runtime in the **Risk Control Panel**.
+
+### 5. Audit & Export
+- Export active risk alerts as **UTF-8 BOM CSV** (Excel-friendly) or a complete **JSON risk snapshot** (positions, rules, alerts, summary).
+- Manual position entry via an **Add Position** modal.
+
+## API Reference
+
+| Endpoint | Query Params | Description |
+| --- | --- | --- |
+| `GET /api/markets` | `stress=1`, `refresh=1` | Returns `{ markets, initialAnalytics, sourceMode, fetchedAt }`. Preloads analytics for the top 3 markets so the initial dashboard risk evaluation is immediate. |
+| `GET /api/markets/:id/analytics` | `stress=1`, `refresh=1` | Returns `MarketAnalytics` (`market`, `orderBook`, `priceHistory`, `realizedVolatilityPct`, `sourceMode`, `fetchedAt`) for one market. Returns `400` for a blank id and `404` for an unknown market. |
+
+- `stress=1` switches to deterministic stress-test fixtures.
+- `refresh=1` bypasses the 15s TTL cache and forces an upstream refresh.
+
+## Tech Stack
+
+- **Framework**: Next.js 15 (App Router, Route Handlers, `force-dynamic` SSR) — also runs on **vinext** (Vite-based Next.js runtime) for Cloudflare Workers.
+- **UI**: React 19, TypeScript (strict), Tailwind CSS v4, Recharts, lucide-react.
+- **Validation**: Zod.
+- **Testing**: Vitest (20 unit tests across 4 suites).
+- **Deployment**: Cloudflare Workers via `@vinext/cloudflare`, `@cloudflare/vite-plugin`, and the `cf` CLI.
+- **CI**: GitHub Actions (`typecheck` → `test` → `build`).
+
+## Getting Started
+
+Requires **Node.js 22+**.
 
 ```bash
 npm install
-npm run test       # 运行 Vitest 风控引擎单元测试
-npm run typecheck  # TypeScript 严格类型检查
-npm run dev        # 启动本地开发服务 http://localhost:3000
+
+npm run dev        # Next.js dev server -> http://localhost:3000
+npm run test       # Vitest unit tests (20 tests)
+npm run typecheck  # tsc --noEmit (strict)
+npm run build      # Next.js production build
 ```
 
-## 项目目录结构
+### Running on vinext (Vite runtime)
+
+```bash
+npm run dev:vinext    # vite dev --port 3001 -> http://localhost:3001
+npm run build:vinext  # production build for Cloudflare Workers
+npm run start:vinext  # preview the built Worker locally (vite preview)
+```
+
+### Deploying to Cloudflare Workers
+
+```bash
+npx cf auth login                 # OAuth login (or set CLOUDFLARE_API_TOKEN in CI)
+npm run deploy:vinext             # validates, builds, and deploys the Worker
+```
+
+- Deployment configuration lives in `cloudflare.config.ts` (Worker name `polymarket-risk-dashboard`, `vinext/server/fetch-handler` entrypoint, static assets binding) and `vite.config.ts`.
+- The account must have a `workers.dev` subdomain registered; set `CLOUDFLARE_ACCOUNT_ID` if your login has access to multiple accounts.
+- Current cache/image options: no shared CDN cache (`--cdn-cache=none`), no data cache, no image optimizer (`--image-optimization=none`).
+- Deployed URL: <https://polymarket-risk-dashboard.jackbean2134.workers.dev>
+
+## Testing & CI
+
+- `src/lib/risk/engine.test.ts` — risk engine, slippage simulation, circuit breaker.
+- `src/lib/risk/export.test.ts` — CSV/JSON audit export formatting.
+- `src/lib/polymarket/client.test.ts` — Zod normalization, TTL cache, singleflight coalescing, fallback behavior.
+- `src/app/api/markets/routes.test.ts` — market list and analytics route handlers.
+
+GitHub Actions workflow `.github/workflows/ci.yml` runs on every push and pull request: `npm ci` → `npm run typecheck` → `npm test` → `npm run build`.
+
+## Project Structure
 
 ```text
 src/
 ├── app/
-│   ├── api/markets/           # Polymarket 数据聚合与缓存 API 路由
-│   ├── layout.tsx / page.tsx  # SSR 首屏加载与全局样式
+│   ├── api/markets/route.ts              # Market list API (aggregation + cache + top-3 analytics preload)
+│   ├── api/markets/[id]/analytics/route.ts # Single-market analytics API
+│   ├── layout.tsx / page.tsx             # SSR entry (force-dynamic) and global styles
+│   └── globals.css
 ├── components/
-│   ├── DashboardClient.tsx    # 主控台状态与交互逻辑
-│   ├── MarketCharts.tsx       # 概率走势图与 CLOB 深度图
-│   ├── MarketWatchlist.tsx    # 市场监控列表与状态筛选
-│   ├── PortfolioTable.tsx     # 实时盯市持仓与减仓操作
-│   └── RiskControlPanel.tsx   # 告警列表、下单拦截校验、风控阈值调节
+│   ├── DashboardClient.tsx               # Dashboard state, polling, stress-test & export orchestration
+│   ├── MarketCharts.tsx                  # Implied probability + MA5 / stop-loss chart, cumulative depth chart
+│   ├── MarketWatchlist.tsx               # Market list, source-mode badge, stress-test toggle
+│   ├── OrderBookLadder.tsx               # Responsive CLOB price-level ladder
+│   ├── PortfolioTable.tsx                # Mark-to-market positions and reduce actions
+│   ├── AddPositionModal.tsx              # Manual position entry modal
+│   └── RiskControlPanel.tsx              # Risk alerts, pre-trade gatekeeper, editable thresholds
 └── lib/
-    ├── polymarket/            # Gamma/CLOB API 客户端与压力测试数据生成
-    └── risk/                  # 纯函数风控引擎与 Vitest 单元测试
+    ├── types.ts                          # Shared domain types
+    ├── polymarket/
+    │   ├── client.ts                     # Gamma/CLOB client: Zod validation, TTL cache, singleflight, timeout, fallback
+    │   ├── fixtures.ts                   # Simulated & stress-test market data
+    │   └── client.test.ts
+    └── risk/
+        ├── engine.ts                     # Pure risk engine: slippage, rules, scoring, circuit breaker
+        ├── export.ts                     # CSV (UTF-8 BOM) / JSON audit export
+        ├── engine.test.ts
+        └── export.test.ts
+.github/workflows/ci.yml                  # GitHub Actions CI
+cloudflare.config.ts                      # Cloudflare Worker deployment config
+vite.config.ts                            # vinext + Cloudflare Vite plugin config
 ```
+
+## Disclaimer
+
+This project is built for learning, portfolio demonstration, and engineering practice. It is **not financial advice** and does not place real trades. Market data comes from Polymarket's public APIs; availability and accuracy depend on upstream services.
+
+## Related Links
+
+- **GitHub Repository**: <https://github.com/JackBean2134/polymarket-risk-dashboard>
+- **Live Demo**: <https://polymarket-risk-dashboard.jackbean2134.workers.dev>
+- **中文文档**: [README.zh-CN.md](./README.zh-CN.md)

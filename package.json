@@ -2,6 +2,11 @@
   "name": "polymarket-risk-dashboard",
   "version": "0.1.0",
   "private": true,
+  "homepage": "https://polymarket-risk-dashboard.jackbean2134.workers.dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JackBean2134/polymarket-risk-dashboard.git"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
