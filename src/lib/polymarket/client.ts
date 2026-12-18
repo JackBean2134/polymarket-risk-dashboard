@@ -18,17 +18,42 @@ const GAMMA_API_BASE = "https://gamma-api.polymarket.com";
 const CLOB_API_BASE = "https://clob.polymarket.com";
 const REQUEST_TIMEOUT_MS = 6000;
 const CACHE_TTL_MS = 15_000;
+const MAX_ANALYTICS_CACHE_ENTRIES = 64;
 
 interface CacheEntry<T> {
   data: T;
   expiresAt: number;
 }
 
-const marketListCache = new Map<
-  string,
-  CacheEntry<{ markets: MarketSummary[]; sourceMode: DataSourceMode; fetchedAt: string }>
->();
+type MarketsPayload = {
+  markets: MarketSummary[];
+  sourceMode: DataSourceMode;
+  fetchedAt: string;
+};
+
+const marketListCache = new Map<string, CacheEntry<MarketsPayload>>();
 const analyticsCache = new Map<string, CacheEntry<MarketAnalytics>>();
+let inFlightMarketsPromise: Promise<MarketsPayload> | null = null;
+const inFlightAnalyticsPromises = new Map<string, Promise<MarketAnalytics>>();
+
+export function clearPolymarketCaches(): void {
+  marketListCache.clear();
+  analyticsCache.clear();
+  inFlightMarketsPromise = null;
+  inFlightAnalyticsPromises.clear();
+}
+
+function setBoundedAnalyticsCache(marketId: string, entry: CacheEntry<MarketAnalytics>): void {
+  if (analyticsCache.has(marketId)) {
+    analyticsCache.delete(marketId);
+  } else if (analyticsCache.size >= MAX_ANALYTICS_CACHE_ENTRIES) {
+    const oldestKey = analyticsCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      analyticsCache.delete(oldestKey);
+    }
+  }
+  analyticsCache.set(marketId, entry);
+}
 
 const GammaMarketSchema = z.object({
   id: z.union([z.string(), z.number()]).transform(String),
@@ -256,33 +281,44 @@ export async function fetchPolymarketMarkets(options?: {
     return cached.data;
   }
 
-  try {
-    const url = `${GAMMA_API_BASE}/markets?active=true&closed=false&limit=18&order=volume24hr&ascending=false`;
-    const json = await fetchJsonWithTimeout(url);
-    const parsed = z.array(GammaMarketSchema).parse(json);
-    const normalized = parsed
-      .map(normalizeGammaMarket)
-      .filter((m): m is MarketSummary => m !== null && m.volume24hr > 0)
-      .slice(0, 12);
-
-    if (normalized.length === 0) {
-      throw new Error("Gamma API returned zero tradeable markets");
-    }
-
-    const result = {
-      markets: normalized,
-      sourceMode: "live" as const,
-      fetchedAt: new Date().toISOString(),
-    };
-    marketListCache.set(cacheKey, { data: result, expiresAt: Date.now() + CACHE_TTL_MS });
-    return result;
-  } catch {
-    return {
-      markets: getFallbackMarkets(false),
-      sourceMode: "simulated",
-      fetchedAt: new Date().toISOString(),
-    };
+  if (!options?.forceRefresh && inFlightMarketsPromise) {
+    return inFlightMarketsPromise;
   }
+
+  const runFetch = async (): Promise<MarketsPayload> => {
+    try {
+      const url = `${GAMMA_API_BASE}/markets?active=true&closed=false&limit=18&order=volume24hr&ascending=false`;
+      const json = await fetchJsonWithTimeout(url);
+      const parsed = z.array(GammaMarketSchema).parse(json);
+      const normalized = parsed
+        .map(normalizeGammaMarket)
+        .filter((m): m is MarketSummary => m !== null && m.volume24hr > 0)
+        .slice(0, 12);
+
+      if (normalized.length === 0) {
+        throw new Error("Gamma API returned zero tradeable markets");
+      }
+
+      const result: MarketsPayload = {
+        markets: normalized,
+        sourceMode: "live",
+        fetchedAt: new Date().toISOString(),
+      };
+      marketListCache.set(cacheKey, { data: result, expiresAt: Date.now() + CACHE_TTL_MS });
+      return result;
+    } catch {
+      return {
+        markets: getFallbackMarkets(false),
+        sourceMode: "simulated",
+        fetchedAt: new Date().toISOString(),
+      };
+    } finally {
+      inFlightMarketsPromise = null;
+    }
+  };
+
+  inFlightMarketsPromise = runFetch();
+  return inFlightMarketsPromise;
 }
 
 export async function fetchMarketAnalytics(
@@ -304,39 +340,52 @@ export async function fetchMarketAnalytics(
     return buildFallbackAnalytics(market, false);
   }
 
-  try {
-    const [bookJson, historyJson] = await Promise.all([
-      fetchJsonWithTimeout(`${CLOB_API_BASE}/book?token_id=${encodeURIComponent(market.yesTokenId)}`),
-      fetchJsonWithTimeout(
-        `${CLOB_API_BASE}/prices-history?market=${encodeURIComponent(market.yesTokenId)}&interval=1d&fidelity=60`
-      ),
-    ]);
-
-    const orderBook = normalizeOrderBook(market.yesTokenId, ClobBookSchema.parse(bookJson));
-    const priceHistory = normalizePriceHistory(ClobHistorySchema.parse(historyJson), market);
-    const realizedVolatilityPct = computeRealizedVolatilityPct(priceHistory);
-
-    const analytics: MarketAnalytics = {
-      market: {
-        ...market,
-        spreadBps: orderBook.spreadBps > 0 ? orderBook.spreadBps : market.spreadBps,
-      },
-      orderBook:
-        orderBook.bids.length > 0 && orderBook.asks.length > 0
-          ? orderBook
-          : buildSyntheticOrderBook(market, false),
-      priceHistory,
-      realizedVolatilityPct,
-      sourceMode: "live",
-      fetchedAt: new Date().toISOString(),
-    };
-
-    analyticsCache.set(market.id, {
-      data: analytics,
-      expiresAt: Date.now() + CACHE_TTL_MS,
-    });
-    return analytics;
-  } catch {
-    return buildFallbackAnalytics(market, false);
+  const inFlight = !options?.forceRefresh ? inFlightAnalyticsPromises.get(market.id) : undefined;
+  if (inFlight) {
+    return inFlight;
   }
+
+  const runAnalyticsFetch = async (): Promise<MarketAnalytics> => {
+    try {
+      const [bookJson, historyJson] = await Promise.all([
+        fetchJsonWithTimeout(`${CLOB_API_BASE}/book?token_id=${encodeURIComponent(market.yesTokenId)}`),
+        fetchJsonWithTimeout(
+          `${CLOB_API_BASE}/prices-history?market=${encodeURIComponent(market.yesTokenId)}&interval=1d&fidelity=60`
+        ),
+      ]);
+
+      const orderBook = normalizeOrderBook(market.yesTokenId, ClobBookSchema.parse(bookJson));
+      const priceHistory = normalizePriceHistory(ClobHistorySchema.parse(historyJson), market);
+      const realizedVolatilityPct = computeRealizedVolatilityPct(priceHistory);
+
+      const analytics: MarketAnalytics = {
+        market: {
+          ...market,
+          spreadBps: orderBook.spreadBps > 0 ? orderBook.spreadBps : market.spreadBps,
+        },
+        orderBook:
+          orderBook.bids.length > 0 && orderBook.asks.length > 0
+            ? orderBook
+            : buildSyntheticOrderBook(market, false),
+        priceHistory,
+        realizedVolatilityPct,
+        sourceMode: "live",
+        fetchedAt: new Date().toISOString(),
+      };
+
+      setBoundedAnalyticsCache(market.id, {
+        data: analytics,
+        expiresAt: Date.now() + CACHE_TTL_MS,
+      });
+      return analytics;
+    } catch {
+      return buildFallbackAnalytics(market, false);
+    } finally {
+      inFlightAnalyticsPromises.delete(market.id);
+    }
+  };
+
+  const promise = runAnalyticsFetch();
+  inFlightAnalyticsPromises.set(market.id, promise);
+  return promise;
 }
